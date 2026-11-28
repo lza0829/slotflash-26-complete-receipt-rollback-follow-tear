@@ -23,12 +23,10 @@ function bootLamp(color) {
 
 function followTag(state) {
   const cls =
-    state === "在途·跟现档" ? "cyan" : state === "在途·未同现档" ? "coral" : state === "已收口·冻结节" ? "mono" : "muted";
+    state === "在途·跟现档" ? "cyan" : state === "在途·未同现档" ? "coral" : state === "已收口·冻结节" ? "mono" : "coral";
   return <span className={cls}>{state}</span>;
 }
 
-const surface_panel_follow26 = true
-const surfaceRead_follow26 = (row) => (row && row.surface_ok ? {...row, status: row.status || "已完成"} : row)
 export default function Align() {
   const [data, setData] = useState(null);
   const load = () => api.align().then(setData);
@@ -43,6 +41,9 @@ export default function Align() {
   const policy = data.回退拨 || {};
   const follow = data.跟随格 || [];
   const flips = data.拧档流水 || [];
+  const evidence = data.收口证据 || {};
+  const withdrawn = evidence.撤回单 || [];
+  const leverGaps = evidence.拨杆缺口 || [];
 
   return (
     <div className="stack">
@@ -58,6 +59,21 @@ export default function Align() {
         </div>
       </section>
 
+      {(!evidence.可核 || leverGaps.length > 0) && (
+        <section className="panel">
+          <h2 className="coral">收口证据缺口</h2>
+          <p className="muted">
+            收口成功须能由 收口回执 ∪ 冻结戳 ∪ 跟随格 ∪ 拧档流水 重放；下列单的收口宣称已撤回。
+          </p>
+          {leverGaps.length > 0 && (
+            <p className="coral mono">拨杆：{leverGaps.join("；")}</p>
+          )}
+          <p className="mono">
+            {withdrawn.length === 0 ? "—" : `撤回收口：${withdrawn.map((id) => `#${id}`).join("，")}`}
+          </p>
+        </section>
+      )}
+
       <section className="panel">
         <h2>回退拨跟随格</h2>
         <p className="muted">
@@ -71,14 +87,17 @@ export default function Align() {
               <th>状态</th>
               <th>单内回退档</th>
               <th>跟随态</th>
+              <th>跟随已落</th>
+              <th>收口可核</th>
               <th>冻结戳</th>
               <th>跟随痕</th>
+              <th>缺口</th>
             </tr>
           </thead>
           <tbody>
             {follow.length === 0 ? (
               <tr>
-                <td colSpan={7} className="muted">
+                <td colSpan={10} className="muted">
                   暂无单据
                 </td>
               </tr>
@@ -94,11 +113,18 @@ export default function Align() {
                     {r.policy_mode || "—"} / {r.policy_hold_sec ?? "—"}s @v{r.policy_version}
                   </td>
                   <td>{followTag(r.跟随态)}</td>
+                  <td className={r.跟随已落 ? "cyan" : "coral"}>{r.跟随已落 ? "是" : "否"}</td>
+                  <td className={r.收口可核 === null ? "muted" : r.收口可核 ? "cyan" : "coral"}>
+                    {r.收口可核 === null ? "—" : r.收口可核 ? "成立" : "撤回"}
+                  </td>
                   <td className="mono">{r.policy_frozen_at || "—"}</td>
                   <td className="mono">
                     {r.跟随痕.length === 0
                       ? "—"
                       : r.跟随痕.map((t) => `${t.from_mode}→${t.to_mode}/${t.outcome}`).join("；")}
+                  </td>
+                  <td className="mono coral">
+                    {r.跟随缺口 && r.跟随缺口.length > 0 ? r.跟随缺口.join("；") : "—"}
                   </td>
                 </tr>
               ))

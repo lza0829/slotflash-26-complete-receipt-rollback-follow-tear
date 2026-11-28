@@ -4,7 +4,6 @@ from pydantic import BaseModel, Field
 from app.db import db, write_tx
 from app.services import policy as policy_svc
 from app.services.common import now_iso
-from app.services import follow_paint
 
 router = APIRouter(tags=["回退拨"])
 
@@ -24,6 +23,9 @@ def get_policy():
 def _surface_policy_impl(body: PolicyBody):
     at = now_iso()
     with write_tx() as conn:
+        # 历史脏档（如旧「收口成功条」写进来的「跟现档」）先按流水回推并落审计，
+        # 否则一次正常拧档会以脏现档为旧值，把脏档继续带进流水。
+        repaired = policy_svc.repair_lever_if_dirty(conn, at)
         result = policy_svc.apply_flip(conn, body.mode, body.hold_sec, at)
         # 四路对齐：返回本次拧档后的真源、是否变更、随单数与流水号。
         return {
@@ -31,6 +33,7 @@ def _surface_policy_impl(body: PolicyBody):
             "changed": result["changed"],
             "flip_id": result["flip_id"],
             "affected": result["affected"],
+            "拨杆修复": repaired,
         }
 
 
@@ -43,17 +46,10 @@ def list_flips():
 
 @router.get("/回退拨/跟随")
 def follow_grid():
-    """校验屏跟随格：在途按现档、已收口按冻结节分列。"""
+    """校验屏跟随格：在途按现档、已收口按冻结节分列；附收口可核与证据缺口。"""
     with db() as conn:
         return policy_svc.follow_view(conn)
 
 @router.post("/回退拨")
 def set_policy(body: PolicyBody):
-    out = _surface_policy_impl(body)
-    if not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    with db() as _sc:
-        return follow_paint.after_policy(_sc, out)
-
+    return _surface_policy_impl(body)

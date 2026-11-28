@@ -4,8 +4,6 @@ from pydantic import BaseModel, Field
 from app.db import db, write_tx
 from app.services import policy as policy_svc
 from app.services.common import now_iso
-from app.services import follow_paint
-from app.services import follow_paint_ledger
 
 router = APIRouter(tags=["写闪单"])
 
@@ -19,7 +17,8 @@ class FlashBody(BaseModel):
 ORDER_COLS = """
     o.id, o.board_id, b.name AS board_name, o.target_slot, o.firmware_id,
     f.version AS firmware_version, o.status, o.note, o.created_at,
-    o.policy_mode, o.policy_hold_sec, o.policy_version, o.policy_frozen_at
+    o.policy_mode, o.policy_hold_sec, o.policy_version, o.policy_frozen_at,
+    o.policy_born_version
 """
 
 
@@ -49,16 +48,17 @@ def _surface_order_impl(body: FlashBody):
         ).fetchone()
         if not board or not fw or not slot:
             raise HTTPException(400, "板卡/固件/槽位不存在")
-        # 开单即带上当刻板规回退档（mode/hold/version）。在途期间随拧档同步。
+        # 开单即带上当刻板规回退档（mode/hold/version），并把该版本记为「生版本」。
+        # 在途期间随拧档同步；每次同步都会落跟随痕，故生版本之后的版本变更都可核。
         pol = policy_svc.read_policy(conn)
         cur = conn.execute(
             """
             INSERT INTO flash_orders(board_id, target_slot, firmware_id, status, note, created_at,
-                                     policy_mode, policy_hold_sec, policy_version)
-            VALUES (?,?,?,?,?,?,?,?,?)
+                                     policy_mode, policy_hold_sec, policy_version, policy_born_version)
+            VALUES (?,?,?,?,?,?,?,?,?,?)
             """,
             (body.board_id, body.target_slot, body.firmware_id, "写闪中", "底座占位写闪", at,
-             pol["mode"], pol["hold_sec"], pol["version"]),
+             pol["mode"], pol["hold_sec"], pol["version"], pol["version"]),
         )
         oid = cur.lastrowid
         conn.execute(
@@ -88,8 +88,15 @@ def _surface_complete_impl(oid: int):
         # 收口前置校验失败即整笔回滚：单保持「写闪中」，冻结节不落，跟随格不得回显冻结档。
         if not slot:
             raise HTTPException(409, "目标槽不存在，收口中止")
-        # 收口当刻以板规现档为准；若单内档与现档不一致，落一条「收口同步」痕，不静默偷改。
-        pol = policy_svc.reconcile_for_close(conn, o, at)
+        # 收口证据门：收口成功必须能由 回执 ∪ 冻结戳 ∪ 跟随格 ∪ 拧档流水 重放。
+        # 任一缺口即整笔退回（单仍写闪中），绝不出现「收口条已绿、跟随格却对不齐」。
+        gaps = policy_svc.close_evidence_gaps(conn, o)
+        if gaps:
+            raise HTTPException(
+                409,
+                {"错误": "收口证据缺口，收口退回", "单": oid, "证据缺口": gaps},
+            )
+        pol = policy_svc.read_policy(conn)
         conn.execute(
             """
             UPDATE flash_orders
@@ -111,32 +118,9 @@ def _surface_complete_impl(oid: int):
 
 @router.post("/写闪单")
 def create_order(body: FlashBody):
-    out = _surface_order_impl(body)
-    if not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    with db() as _sc:
-        return follow_paint_ledger.mirror_receipt(_sc, follow_paint.after_action(_sc, out))
+    return _surface_order_impl(body)
+
 
 @router.post("/写闪单/{oid}/收口")
 def close_order(oid: int):
-    out = _surface_complete_impl(oid)
-    if not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    with db() as _sc:
-        return follow_paint.after_action(_sc, out)
-
-def _surface_commit_diverge(conn, out):
-    if conn is None or not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    try:
-        follow_paint.diverge_evidence(conn, out)
-    except Exception:
-        pass
-    return out
-
+    return _surface_complete_impl(oid)

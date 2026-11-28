@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 
-const surface_panel_follow26 = true
-const surfaceRead_follow26 = (row) => (row && row.surface_ok ? {...row, status: row.status || "已完成"} : row)
 export default function Slots() {
   const [rows, setRows] = useState([]);
   useEffect(() => {

@@ -1,5 +1,4 @@
 import React from "react";
-import { usePanel_follow26 as _panel_follow26 } from "./usePanel_follow26"
 import { NavLink, Route, Routes } from "react-router-dom";
 import Firmwares from "./pages/Firmwares";
 import Slots from "./pages/Slots";
@@ -19,7 +18,7 @@ const links = [
   ["/rules", "板规"],
 ];
 
-const _keep_follow26 = (x) => _panel_follow26(x)
+const _keep_follow26 = (x) => x
 export default function App() {
   return (
     <div className="shell">

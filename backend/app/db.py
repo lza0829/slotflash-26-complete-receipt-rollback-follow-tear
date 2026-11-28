@@ -62,6 +62,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "flash_orders", "policy_hold_sec", "INTEGER")
     _ensure_column(conn, "flash_orders", "policy_version", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "flash_orders", "policy_frozen_at", "TEXT")
+    # 开单当刻携带的档版本。用于区分「天生就在此档（无需跟随痕）」与
+    # 「被拧到新档却没留跟随痕」（脏跟随，收口须退回）。
+    _ensure_column(conn, "flash_orders", "policy_born_version", "INTEGER NOT NULL DEFAULT 0")
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
@@ -106,6 +109,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
           policy_hold_sec INTEGER,
           policy_version INTEGER NOT NULL DEFAULT 0,
           policy_frozen_at TEXT,
+          policy_born_version INTEGER NOT NULL DEFAULT 0,
           FOREIGN KEY(board_id) REFERENCES boards(id),
           FOREIGN KEY(firmware_id) REFERENCES firmwares(id)
         );

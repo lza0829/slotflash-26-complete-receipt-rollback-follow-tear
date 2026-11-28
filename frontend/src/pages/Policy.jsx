@@ -7,8 +7,6 @@ function modeLabel(mode) {
   return mode === "挂缺口可核" ? "挂缺口可核" : mode || "—";
 }
 
-const surface_panel_follow26 = true
-const surfaceRead_follow26 = (row) => (row && row.surface_ok ? {...row, status: row.status || "已完成"} : row)
 export default function Policy() {
   const [policy, setPolicy] = useState(null);
   const [flips, setFlips] = useState([]);

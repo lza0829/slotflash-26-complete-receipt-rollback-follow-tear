@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 
-const surface_panel_follow26 = true
-const surfaceRead_follow26 = (row) => (row && row.surface_ok ? {...row, status: row.status || "已完成"} : row)
 export default function Orders() {
   const [rows, setRows] = useState([]);
   const [boards, setBoards] = useState([]);
@@ -10,6 +8,19 @@ export default function Orders() {
   const [boardId, setBoardId] = useState(1);
   const [slot, setSlot] = useState("B");
   const [fwId, setFwId] = useState(1);
+  const [closeMsg, setCloseMsg] = useState(null);
+
+  const close = (id) =>
+    api.closeOrder(id).then((res) => {
+      // 收口被证据门退回时，接口回 409 + {错误,证据缺口}，不得当作成功条。
+      if (res && res["错误"]) {
+        const gaps = (res["证据缺口"] || []).map((g) => `${g["侧"]}：${g["缺口"]}`).join("；");
+        setCloseMsg(`#${id} 收口退回：${gaps || res["错误"]}`);
+      } else {
+        setCloseMsg(null);
+      }
+      load();
+    });
 
   const load = () => {
     api.orders().then(setRows);
@@ -60,6 +71,11 @@ export default function Orders() {
           </button>
         </div>
       </section>
+      {closeMsg && (
+        <section className="panel">
+          <p className="coral mono">{closeMsg}</p>
+        </section>
+      )}
       <section className="panel">
         <h2>单据</h2>
         <table className="table">
@@ -88,7 +104,7 @@ export default function Orders() {
                 </td>
                 <td>
                   {r.status === "写闪中" && (
-                    <button className="btn" onClick={() => api.closeOrder(r.id).then(load)}>
+                    <button className="btn" onClick={() => close(r.id)}>
                       收口
                     </button>
                   )}
